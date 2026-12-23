@@ -1,0 +1,23 @@
+name: Keepalive
+
+# GitHub apaga los horarios de un repo público tras 60 días sin actividad.
+# Este job vuelve a habilitar el cron cada mes (sin hacer commits).
+on:
+  schedule:
+    - cron: '0 12 1 * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Habilitar el cron
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/cron.yml/enable"
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/keepalive.yml/enable"

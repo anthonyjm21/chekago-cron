@@ -1,0 +1,48 @@
+name: ChekaGo cron
+
+# Cron externo de la API de ChekaGo (Render Free duerme y no tiene crons internos).
+# Horas en UTC: Lima = UTC-5.
+# - tick: cada 10 min de 06:00 a 21:59 Lima (11:00–02:59 UTC).
+#   Mantiene despierta la API, cierra jornadas vencidas y envía los avisos push.
+# - maintenance: 03:00 Lima (08:00 UTC). Recorridos, purga de GPS > 30 días.
+# GitHub puede retrasar unos minutos los horarios: los endpoints son idempotentes.
+on:
+  schedule:
+    - cron: '*/10 11-23 * * *'
+    - cron: '*/10 0-2 * * *'
+    - cron: '0 8 * * *'
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 'tick o maintenance'
+        required: true
+        default: tick
+        type: choice
+        options: [tick, maintenance]
+
+permissions: {}
+
+concurrency:
+  group: chekago-cron-${{ github.event.schedule || inputs.job }}
+  cancel-in-progress: false
+
+jobs:
+  call:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Llamar a la API
+        env:
+          INTERNAL_CRON_TOKEN: ${{ secrets.INTERNAL_CRON_TOKEN }}
+          JOB: ${{ github.event.schedule == '0 8 * * *' && 'maintenance' || inputs.job || 'tick' }}
+        run: |
+          # La API puede estar dormida (arranque de 30–60 s): hasta 3 intentos.
+          for attempt in 1 2 3; do
+            status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 90 \
+              -X POST -H "X-Internal-Token: $INTERNAL_CRON_TOKEN" \
+              "https://chekago-api.onrender.com/internal/$JOB") || status=000
+            echo "$JOB intento $attempt: HTTP $status"
+            if [ "$status" = "204" ]; then exit 0; fi
+            sleep 20
+          done
+          exit 1
